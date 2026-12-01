@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- O telefone vem na URL: não pode vazar no Referer nem ser indexado. Sem GA4/GTM nesta página. -->
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Spa Tour Life</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; display: flex; min-height: 100vh;
+         align-items: center; justify-content: center; margin: 0; color: #333; }
+  p { text-align: center; padding: 0 24px; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 13px; padding: 16px; }
+</style>
+<script>
+/*
+ * Redirecionador do Typeform v2 (HEkFfTRN), Spa Tour Life.
+ * Divide os leads entre os dois WhatsApps pelo último dígito do telefone digitado no formulário:
+ *   par   -> link "Typeform Qualificação v2" do 5075 (Michele)
+ *   ímpar -> link "Typeform Qualificação v2" do 5076 (Cátia)
+ * A MESMA regra está em scripts/typeform-kommo/campos_qualificacao_v2.gs (dono do card de quem
+ * não manda mensagem). Mudou aqui, muda lá.
+ * Repassa todos os parâmetros (UTMs, fbclid, tintim_fbid), menos o telefone.
+ * Sem telefone válido na URL: vai para o 5075, que era o destino único antes da divisão.
+ * Teste sem redirecionar: acrescentar &teste=1 na URL.
+ */
+var LINKS = {
+  '5075': 'https://tintim.link/whatsapp/898d2469-7c24-40e7-9550-822d798240e1/485fa07c-cce8-46d1-a92b-1619c99c8793',
+  '5076': 'https://tintim.link/whatsapp/25e3ce3e-09b3-44be-9525-4590f29f82c8/11dc2ae2-d81d-45e1-88c2-068ad9136e51'
+};
+var PARAM_TELEFONE = 'tel';
+
+function numeroPorTelefone(telefone) {
+  var digitos = String(telefone || '').replace(/\D/g, '');
+  if (!digitos) return '5075';
+  return Number(digitos.slice(-1)) % 2 === 0 ? '5075' : '5076';
+}
+
+var entrada = new URLSearchParams(location.search);
+var teste = entrada.get('teste') === '1';
+var numero = numeroPorTelefone(entrada.get(PARAM_TELEFONE));
+var saida = [];
+entrada.forEach(function (valor, chave) {
+  if (chave === PARAM_TELEFONE || chave === 'teste') return;
+  if (valor === '') return;   // parâmetro que o Typeform não preencheu
+  // encodeURIComponent: espaço sai como %20, igual ao redirect de hoje (URLSearchParams usaria "+")
+  saida.push(encodeURIComponent(chave) + '=' + encodeURIComponent(valor));
+});
+var destino = LINKS[numero] + (saida.length ? '?' + saida.join('&') : '');
+
+if (!teste) location.replace(destino);   // replace: a URL com telefone não fica no histórico
+</script>
+</head>
+<body>
+<p id="msg">Abrindo o WhatsApp…</p>
+<noscript><p><a href="https://tintim.link/whatsapp/898d2469-7c24-40e7-9550-822d798240e1/485fa07c-cce8-46d1-a92b-1619c99c8793">Falar com a consultora</a></p></noscript>
+<script>
+if (teste) {
+  document.getElementById('msg').outerHTML =
+    '<pre>número: ' + numero + '\ndestino: ' + destino.replace(/</g, '&lt;') + '</pre>';
+}
+</script>
+</body>
+</html>
