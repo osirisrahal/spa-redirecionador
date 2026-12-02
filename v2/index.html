@@ -16,30 +16,40 @@
 <script>
 /*
  * Redirecionador do Typeform v2 (HEkFfTRN), Spa Tour Life.
- * Divide os leads entre os dois WhatsApps pelo último dígito do telefone digitado no formulário:
- *   par   -> link "Typeform Qualificação v2" do 5075 (Michele)
- *   ímpar -> link "Typeform Qualificação v2" do 5076 (Cátia)
- * A MESMA regra está em scripts/typeform-kommo/campos_qualificacao_v2.gs (dono do card de quem
- * não manda mensagem). Mudou aqui, muda lá.
+ * Divide os leads 1 para 1 entre os dois WhatsApps:
+ *   5075 -> link "Typeform Qualificação v2" do 5075 (Michele)
+ *   5076 -> link "Typeform Qualificação v2" do 5076 (Cátia)
+ *
+ * Quem escolhe o número é o cenário do Make "SPA - Distribuição 5075/5076 (formulário v2)" (5080010):
+ * alterna a cada telefone novo e devolve o mesmo número para telefone que já passou.
+ * O Make anota telefone e número na aba "Distribuição" da planilha do v2, que o Apps Script
+ * campos_qualificacao_v2.gs lê para definir a dona do card de quem não manda mensagem.
+ *
+ * Reserva: se o Make não responder em ESPERA_MS, ou responder algo que não seja 5075/5076
+ * (cenário desligado devolve "Accepted"), vale a regra do dígito (final par -> 5075, ímpar -> 5076)
+ * e a página avisa o Make do número usado (reserva=1), para o registro bater com o WhatsApp aberto.
+ * Se nem o aviso chegar, não há registro, e o Apps Script também cai na regra do dígito.
+ *
  * Repassa todos os parâmetros (UTMs, fbclid, tintim_fbid), menos o telefone.
- * Sem telefone válido na URL: vai para o 5075, que era o destino único antes da divisão.
- * Teste sem redirecionar: acrescentar &teste=1 na URL.
+ * Sem telefone válido na URL: vai para o 5075 sem consultar o Make.
+ * Teste sem redirecionar: acrescentar &teste=1 na URL (consulta o Make de verdade).
  */
 var LINKS = {
   '5075': 'https://tintim.link/whatsapp/898d2469-7c24-40e7-9550-822d798240e1/485fa07c-cce8-46d1-a92b-1619c99c8793',
   '5076': 'https://tintim.link/whatsapp/25e3ce3e-09b3-44be-9525-4590f29f82c8/11dc2ae2-d81d-45e1-88c2-068ad9136e51'
 };
+var MAKE = 'https://hook.us1.make.com/sfr2lqry97uarix2obwtyoyiz7v1g3t4';
+var ESPERA_MS = 3000;
 var PARAM_TELEFONE = 'tel';
 
-function numeroPorTelefone(telefone) {
-  var digitos = String(telefone || '').replace(/\D/g, '');
+function numeroPorDigito(digitos) {
   if (!digitos) return '5075';
   return Number(digitos.slice(-1)) % 2 === 0 ? '5075' : '5076';
 }
 
 var entrada = new URLSearchParams(location.search);
 var teste = entrada.get('teste') === '1';
-var numero = numeroPorTelefone(entrada.get(PARAM_TELEFONE));
+var digitos = String(entrada.get(PARAM_TELEFONE) || '').replace(/\D/g, '');
 var saida = [];
 entrada.forEach(function (valor, chave) {
   if (chave === PARAM_TELEFONE || chave === 'teste') return;
@@ -47,19 +57,49 @@ entrada.forEach(function (valor, chave) {
   // encodeURIComponent: espaço sai como %20, igual ao redirect de hoje (URLSearchParams usaria "+")
   saida.push(encodeURIComponent(chave) + '=' + encodeURIComponent(valor));
 });
-var destino = LINKS[numero] + (saida.length ? '?' + saida.join('&') : '');
 
-if (!teste) location.replace(destino);   // replace: a URL com telefone não fica no histórico
+var decidido = false;
+function ir(numero, regra) {
+  if (decidido) return;
+  decidido = true;
+  var destino = LINKS[numero] + (saida.length ? '?' + saida.join('&') : '');
+  if (regra === 'reserva' && digitos.length >= 8) {
+    var aviso = MAKE + '?reserva=1&tel=' + digitos + '&numero=' + numero;
+    try { if (!(navigator.sendBeacon && navigator.sendBeacon(aviso))) fetch(aviso, { mode: 'no-cors', keepalive: true }); } catch (e) {}
+  }
+  if (teste) {
+    mostrar('número: ' + numero + '\nregra: ' + regra + '\ndestino: ' + destino);
+    return;
+  }
+  location.replace(destino);   // replace: a URL com telefone não fica no histórico
+}
+
+function mostrar(texto) {
+  var aplicar = function () {
+    var el = document.getElementById('msg');
+    if (el) el.outerHTML = '<pre>' + texto.replace(/</g, '&lt;') + '</pre>';
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', aplicar);
+  else aplicar();
+}
+
+if (digitos.length < 8) {
+  ir('5075', 'sem telefone');
+} else {
+  var reserva = setTimeout(function () { ir(numeroPorDigito(digitos), 'reserva'); }, ESPERA_MS);
+  fetch(MAKE + '?tel=' + digitos, { method: 'GET', cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (d) {
+      var n = d && String(d.numero);
+      if (n === '5075' || n === '5076') { clearTimeout(reserva); ir(n, 'make'); }
+      else { clearTimeout(reserva); ir(numeroPorDigito(digitos), 'reserva'); }
+    })
+    .catch(function () { clearTimeout(reserva); ir(numeroPorDigito(digitos), 'reserva'); });
+}
 </script>
 </head>
 <body>
 <p id="msg">Abrindo o WhatsApp…</p>
 <noscript><p><a href="https://tintim.link/whatsapp/898d2469-7c24-40e7-9550-822d798240e1/485fa07c-cce8-46d1-a92b-1619c99c8793">Falar com a consultora</a></p></noscript>
-<script>
-if (teste) {
-  document.getElementById('msg').outerHTML =
-    '<pre>número: ' + numero + '\ndestino: ' + destino.replace(/</g, '&lt;') + '</pre>';
-}
-</script>
 </body>
 </html>
